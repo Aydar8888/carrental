@@ -1,0 +1,83 @@
+name: carrental
+
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME:-carrental}-app:local
+  build:
+    context: .
+  pull_policy: build
+
+x-db-client: &db-client
+  DATABASE_URL: postgresql+psycopg://
+  PGHOST: db
+  PGPORT: "5432"
+  PGDATABASE: carrental
+
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: carrental
+      POSTGRES_USER: carrental_owner
+      POSTGRES_PASSWORD: ${CARRENTAL_DB_OWNER_PASSWORD:?Generate .env with scripts/start_demo.py}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "carrental_owner", "-d", "carrental"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "-m", "scripts.bootstrap_demo"]
+    environment:
+      <<: *db-client
+      PGUSER: carrental_owner
+      PGPASSWORD: ${CARRENTAL_DB_OWNER_PASSWORD:?Generate .env with scripts/start_demo.py}
+      CARRENTAL_DB_APP_PASSWORD: ${CARRENTAL_DB_APP_PASSWORD:?Generate .env with scripts/start_demo.py}
+      CARRENTAL_SEED_DEMO: ${CARRENTAL_SEED_DEMO:-true}
+      CARRENTAL_DEMO_ADMIN_PASSWORD: ${CARRENTAL_DEMO_ADMIN_PASSWORD:-}
+      CARRENTAL_DEMO_MANAGER_PASSWORD: ${CARRENTAL_DEMO_MANAGER_PASSWORD:-}
+      CARRENTAL_DEMO_CUSTOMER_PASSWORD: ${CARRENTAL_DEMO_CUSTOMER_PASSWORD:-}
+
+  api:
+    <<: *app
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    command: ["python", "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *db-client
+      PGUSER: carrental_app
+      PGPASSWORD: ${CARRENTAL_DB_APP_PASSWORD:?Generate .env with scripts/start_demo.py}
+      CARRENTAL_JWT_SECRET: ${CARRENTAL_JWT_SECRET:?Generate .env with scripts/start_demo.py}
+    ports:
+      - "127.0.0.1:${CARRENTAL_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  frontend:
+    <<: *app
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["python", "-m", "streamlit", "run", "frontend/app.py", "--server.headless=true", "--server.address=0.0.0.0", "--server.port=8501"]
+    environment:
+      CARRENTAL_API_URL: http://api:8000/api/v1
+    ports:
+      - "127.0.0.1:${CARRENTAL_WEB_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres_data:
