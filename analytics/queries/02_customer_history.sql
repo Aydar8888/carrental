@@ -1,39 +1,13 @@
-WITH parameters AS (
-    SELECT CAST(:starts_at AS timestamptz) AS starts_at, CAST(:ends_at AS timestamptz) AS ends_at,
-           CAST(:as_of AS timestamptz) AS as_of, CAST(:branch_id AS bigint) AS branch_id,
-           CAST(:category_id AS bigint) AS category_id
-),
--- Сначала проверяем границы: обратный период нельзя передать в tstzrange.
-requested AS (
-    SELECT *, CASE WHEN starts_at < ends_at AND isfinite(starts_at) AND isfinite(ends_at)
-                   THEN tstzrange(starts_at, ends_at, '[)') END AS period
-    FROM parameters
-)
-SELECT c.id AS car_id, c.make, c.model, c.plate_number, b.id AS branch_id, b.name AS branch_name,
-       cat.id AS category_id, cat.name AS category_name
-FROM public.cars AS c
-JOIN public.branches AS b ON b.id = c.branch_id
-JOIN public.car_categories AS cat ON cat.id = c.category_id
-CROSS JOIN requested AS p
-WHERE p.period IS NOT NULL AND p.starts_at >= p.as_of
-  AND c.status = 'active' AND b.is_active
-  AND (p.branch_id IS NULL OR c.branch_id = p.branch_id)
-  AND (p.category_id IS NULL OR c.category_id = p.category_id)
-  AND NOT EXISTS (
-      SELECT FROM public.bookings AS booking
-      WHERE booking.car_id = c.id AND booking.status IN ('confirmed', 'fulfilled')
-        AND tstzrange(booking.starts_at, booking.ends_at, '[)') && p.period
-  )
-  AND NOT EXISTS (
-      SELECT FROM public.maintenance AS m
-      WHERE m.car_id = c.id AND m.status IN ('planned', 'in_progress')
-        AND (tstzrange(m.starts_at, m.ends_at, '[)') && p.period
-             OR (m.status = 'in_progress' AND m.ends_at <= p.as_of))
-  )
-  -- Просроченная аренда блокирует машину до фактического возврата.
-  AND NOT EXISTS (
-      SELECT FROM public.rentals AS r JOIN public.bookings AS rb ON rb.id = r.booking_id
-      WHERE r.car_id = c.id AND r.returned_at IS NULL
-        AND (rb.ends_at <= p.as_of OR p.starts_at < rb.ends_at)
-  )
-ORDER BY b.id, cat.id, c.id;
+SELECT a.rental_id, a.booking_id, a.car_id, c.make, c.model, b.name AS branch_name,
+       a.issued_at, a.returned_at, a.closed_at,
+       CASE WHEN a.closed_at IS NOT NULL THEN 'closed'
+            WHEN a.returned_at IS NOT NULL THEN 'awaiting_settlement'
+            ELSE 'on_rent' END AS rental_state,
+       balance.charges, balance.rental_paid, balance.rental_due, balance.deposit_balance
+FROM analytics.rental_activity AS a
+JOIN public.cars AS c ON c.id = a.car_id
+JOIN public.branches AS b ON b.id = a.branch_id
+JOIN analytics.rental_balances AS balance ON balance.rental_id = a.rental_id
+WHERE a.customer_id = :customer_id
+ORDER BY a.issued_at DESC, a.rental_id DESC
+LIMIT :row_limit OFFSET :row_offset;

@@ -1,38 +1,8 @@
-WITH limits AS (
-    SELECT CAST(:date_from AS date) AS first_month, CAST(:date_to AS date) AS exclusive_end
-    WHERE extract(day FROM CAST(:date_from AS date)) = 1
-      AND extract(day FROM CAST(:date_to AS date)) = 1
-      AND CAST(:date_from AS date) < CAST(:date_to AS date)
-),
--- Предыдущий месяц нужен для сравнения с первым месяцем отчёта.
-months AS (
-    SELECT month::date
-    FROM limits AS l
-    CROSS JOIN generate_series(
-        l.first_month::timestamp - interval '1 month',
-        l.exclusive_end::timestamp - interval '1 month',
-        interval '1 month'
-    ) AS g(month)
-),
-totals AS (
-    SELECT date_trunc('month', d.cash_day::timestamp)::date AS month, sum(d.net_cash) AS net_cash
-    FROM analytics.mv_branch_cash_daily AS d CROSS JOIN limits AS l
-    WHERE d.cash_day >= (l.first_month - interval '1 month')::date AND d.cash_day < l.exclusive_end
-    GROUP BY 1
-),
-compared AS (
-    SELECT m.month,
-           coalesce(t.net_cash, 0) AS net_cash,
-           lag(coalesce(t.net_cash, 0)) OVER (ORDER BY m.month) AS previous_net_cash
-    FROM months AS m
-    LEFT JOIN totals AS t USING (month)
-),
-changes AS (
-    SELECT month, net_cash, previous_net_cash, net_cash - previous_net_cash AS change_amount
-    FROM compared
-)
-SELECT c.month, c.net_cash, c.previous_net_cash, c.change_amount,
-       round(100 * c.change_amount / nullif(abs(c.previous_net_cash), 0), 2) AS change_pct
-FROM changes AS c CROSS JOIN limits AS l
-WHERE c.month >= l.first_month
-ORDER BY c.month;
+SELECT s.car_id, c.make, c.model, s.branch_id, s.mileage_km, s.last_service_at,
+       s.next_service_km, s.next_service_on, s.service_scheduled,
+       s.mileage_km >= s.next_service_km AS due_by_mileage,
+       CAST(:as_of_date AS date) >= s.next_service_on AS due_by_date
+FROM analytics.car_service_status AS s JOIN public.cars AS c ON c.id = s.car_id
+WHERE s.status = 'active'
+  AND (s.mileage_km >= s.next_service_km OR CAST(:as_of_date AS date) >= s.next_service_on)
+ORDER BY s.service_scheduled, s.next_service_on, s.car_id;

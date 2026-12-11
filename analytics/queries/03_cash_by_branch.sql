@@ -1,13 +1,8 @@
-SELECT a.rental_id, a.booking_id, a.car_id, c.make, c.model, b.name AS branch_name,
-       a.issued_at, a.returned_at, a.closed_at,
-       CASE WHEN a.closed_at IS NOT NULL THEN 'closed'
-            WHEN a.returned_at IS NOT NULL THEN 'awaiting_settlement'
-            ELSE 'on_rent' END AS rental_state,
-       balance.charges, balance.rental_paid, balance.rental_due, balance.deposit_balance
-FROM analytics.rental_activity AS a
-JOIN public.cars AS c ON c.id = a.car_id
-JOIN public.branches AS b ON b.id = a.branch_id
-JOIN analytics.rental_balances AS balance ON balance.rental_id = a.rental_id
-WHERE a.customer_id = :customer_id
-ORDER BY a.issued_at DESC, a.rental_id DESC
-LIMIT :row_limit OFFSET :row_offset;
+SELECT b.id AS branch_id, b.name AS branch_name,
+       coalesce(sum(d.paid), 0) AS paid, coalesce(sum(d.refunded), 0) AS refunded,
+       coalesce(sum(d.net_cash), 0) AS net_cash, coalesce(sum(d.cash_operations), 0) AS cash_operations
+FROM public.branches AS b
+LEFT JOIN analytics.mv_branch_cash_daily AS d
+    ON d.branch_id = b.id AND d.cash_day >= :date_from AND d.cash_day < :date_to
+GROUP BY b.id, b.name
+ORDER BY net_cash DESC, b.id;

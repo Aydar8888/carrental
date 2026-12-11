@@ -1,17 +1,20 @@
-WITH branch_counts AS (
-    SELECT b.id AS branch_id,
-           b.name AS branch_name,
-           count(q.id) AS bookings_created,
-           count(q.id) FILTER (WHERE q.status = 'cancelled') AS cancelled,
-           count(q.id) FILTER (WHERE q.status = 'expired') AS expired
-    FROM public.branches AS b
-    LEFT JOIN public.bookings AS q
-        ON q.branch_id = b.id
-        AND q.created_at >= (CAST(:date_from AS date)::timestamp AT TIME ZONE 'UTC')
-        AND q.created_at < (CAST(:date_to AS date)::timestamp AT TIME ZONE 'UTC')
-    GROUP BY b.id, b.name
+WITH totals AS (
+    SELECT car_id, sum(net_cash) AS net_cash, sum(maintenance_cost) AS maintenance_cost
+    FROM analytics.mv_car_result_daily
+    WHERE day >= :date_from AND day < :date_to
+    GROUP BY car_id
+),
+car_totals AS (
+    SELECT c.id AS car_id, c.make, c.model, coalesce(t.net_cash, 0) AS net_cash,
+           coalesce(t.maintenance_cost, 0) AS maintenance_cost
+    FROM public.cars AS c LEFT JOIN totals AS t ON t.car_id = c.id
+),
+results AS (
+    SELECT car_id, make, model, net_cash, maintenance_cost,
+           net_cash - maintenance_cost AS operating_result
+    FROM car_totals
 )
-SELECT branch_id, branch_name, bookings_created, cancelled, expired,
-       round(100.0 * cancelled / nullif(bookings_created, 0), 2) AS cancellation_pct
-FROM branch_counts
-ORDER BY cancelled DESC, branch_id;
+SELECT car_id, make, model, net_cash, maintenance_cost, operating_result,
+       CASE WHEN net_cash > 0 THEN round(100 * operating_result / net_cash, 2) END AS margin_pct
+FROM results
+ORDER BY operating_result DESC, car_id;

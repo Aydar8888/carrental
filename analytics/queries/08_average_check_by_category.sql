@@ -1,7 +1,9 @@
-SELECT b.id AS branch_id, b.name AS branch_name, count(*) AS returned_rentals,
-       round(avg(extract(epoch FROM (a.returned_at - a.issued_at))) / 3600, 2) AS average_hours
-FROM analytics.rental_activity AS a JOIN public.branches AS b ON b.id = a.branch_id
-WHERE a.returned_at >= (CAST(:date_from AS date)::timestamp AT TIME ZONE 'UTC')
-  AND a.returned_at < (CAST(:date_to AS date)::timestamp AT TIME ZONE 'UTC')
-GROUP BY b.id, b.name
-ORDER BY b.id;
+SELECT c.id AS category_id, c.name AS category_name, count(*) AS closed_rentals,
+       round(avg(balance.charges), 2) AS average_check
+FROM analytics.rental_activity AS a
+JOIN public.car_categories AS c ON c.id = a.category_id
+JOIN analytics.rental_balances AS balance ON balance.rental_id = a.rental_id
+WHERE a.closed_at >= (CAST(:date_from AS date)::timestamp AT TIME ZONE 'UTC')
+  AND a.closed_at < (CAST(:date_to AS date)::timestamp AT TIME ZONE 'UTC')
+GROUP BY c.id, c.name
+ORDER BY average_check DESC, c.id;

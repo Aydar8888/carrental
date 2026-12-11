@@ -1,8 +1,17 @@
-SELECT s.car_id, c.make, c.model, s.branch_id, s.mileage_km, s.last_service_at,
-       s.next_service_km, s.next_service_on, s.service_scheduled,
-       s.mileage_km >= s.next_service_km AS due_by_mileage,
-       CAST(:as_of_date AS date) >= s.next_service_on AS due_by_date
-FROM analytics.car_service_status AS s JOIN public.cars AS c ON c.id = s.car_id
-WHERE s.status = 'active'
-  AND (s.mileage_km >= s.next_service_km OR CAST(:as_of_date AS date) >= s.next_service_on)
-ORDER BY s.service_scheduled, s.next_service_on, s.car_id;
+WITH branch_counts AS (
+    SELECT b.id AS branch_id,
+           b.name AS branch_name,
+           count(q.id) AS bookings_created,
+           count(q.id) FILTER (WHERE q.status = 'cancelled') AS cancelled,
+           count(q.id) FILTER (WHERE q.status = 'expired') AS expired
+    FROM public.branches AS b
+    LEFT JOIN public.bookings AS q
+        ON q.branch_id = b.id
+        AND q.created_at >= (CAST(:date_from AS date)::timestamp AT TIME ZONE 'UTC')
+        AND q.created_at < (CAST(:date_to AS date)::timestamp AT TIME ZONE 'UTC')
+    GROUP BY b.id, b.name
+)
+SELECT branch_id, branch_name, bookings_created, cancelled, expired,
+       round(100.0 * cancelled / nullif(bookings_created, 0), 2) AS cancellation_pct
+FROM branch_counts
+ORDER BY cancelled DESC, branch_id;
