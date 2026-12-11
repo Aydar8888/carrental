@@ -1,0 +1,10 @@
+DROP FUNCTION api_security.save_car(bigint, bigint, bigint, bigint, text, text, text, text, integer, date, text);
+DROP FUNCTION api_security.customer_licenses(bigint);
+DROP FUNCTION api_security.add_license(bigint, text, text, date, date);
+DROP FUNCTION api_security.update_customer(bigint, bigint, bigint, text, text, text, boolean, boolean);
+DROP FUNCTION api_security.require_admin(bigint);
+DROP FUNCTION api_security.register_customer(text, text, text, text, text);
+DROP FUNCTION api_security.get_account(text);
+DROP TABLE api_security.accounts;
+DROP SCHEMA api_security;
+ALTER TABLE public.customers DROP COLUMN is_active;
