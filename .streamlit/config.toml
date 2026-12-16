@@ -1,8 +1,0 @@
-[theme]
-primaryColor = "#147D73"
-
-[server]
-address = "127.0.0.1"
-
-[browser]
-gatherUsageStats = false
