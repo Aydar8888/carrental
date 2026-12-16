@@ -1,0 +1,16 @@
+**
+!requirements.txt
+!app/
+!app/*.py
+!app/*/
+!app/*/*.py
+!database/
+!database/queries/
+!database/queries/*.sql
+!database/queries/api/
+!database/queries/api/*.sql
+!tests/
+!tests/integration.py
+!tests/concurrency.py
+**/__pycache__/
+**/*.pyc
