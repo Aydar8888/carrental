@@ -27,6 +27,4 @@ make first-start
 3. Оформи выдачу через `POST /bookings/{booking_id}/issue`, указав сотрудника филиала и пробег.
 4. Зарегистрируй возврат через `POST /rentals/{rental_id}/return`. Передай сумму `amount_due` в поле `amount` запроса `POST /rentals/{rental_id}/payments`.
 
-## ER-диаграмма
 
-[![Схема базы данных](docs/er-diagram.png)](docs/er-diagram.png)
